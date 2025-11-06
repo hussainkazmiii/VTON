@@ -1,6 +1,7 @@
 import os
 os.environ["TF_CPP_MIN_LOG_LEVEL"] = "3"  # Suppress TensorFlow Lite logs
 
+import random
 import cv2
 import mediapipe as mp
 import numpy as np
@@ -36,8 +37,6 @@ current_selection = ClothingSelection()
 # -------------------------------
 # Clothing Paths
 # -------------------------------
-import os
-
 # Define base database directory
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DATABASE_PATH = os.path.join(BASE_DIR, "database")
@@ -51,13 +50,9 @@ CLOTHING_DATA = {
     "m_pant": os.path.join(DATABASE_PATH, "male", "Eastern-Wear", "pant.png"),
     "m_suit": os.path.join(DATABASE_PATH, "male", "Eastern-Wear", "full_suit.png"),
 
-
-
-
     # === MALE - TRADITIONAL WEAR ===
     "m_kurta": os.path.join(DATABASE_PATH, "male", "Traditional-Wear", "kurta.png"),
     "m_pajama": os.path.join(DATABASE_PATH, "male", "Traditional-Wear", "pajama.png"),
-
 
     # === FEMALE - EASTERN WEAR ===
     "f_blouse": os.path.join(DATABASE_PATH, "female", "Eastern-Wear", "blouse.png"),
@@ -69,18 +64,15 @@ CLOTHING_DATA = {
     "f_gown": os.path.join(DATABASE_PATH, "female", "Eastern-Wear", "gown.png"),
     "f_redskirt": os.path.join(DATABASE_PATH, "female", "Eastern-Wear", "redskirt.png"),
 
-
     # === FEMALE - TRADITIONAL WEAR ===
-    "f_saree": [
-        os.path.join(DATABASE_PATH, "female", "Traditional-Wear", "saree.png"),
-        os.path.join(DATABASE_PATH, "female", "Traditional-Wear", "saree2.png"),
-    ],
-    "f_lehenga": [
-        os.path.join(DATABASE_PATH, "female", "Traditional-Wear", "lehenga1.png"),
-        os.path.join(DATABASE_PATH, "female", "Traditional-Wear", "lehenga2.png"),
-        os.path.join(DATABASE_PATH, "female", "Traditional-Wear", "lehenga3.png"),
-        os.path.join(DATABASE_PATH, "female", "Traditional-Wear", "lehenga4.png"),
-    ],
+    "f_saree1": os.path.join(DATABASE_PATH, "female", "Traditional-Wear", "saree.png"),
+    "f_saree2": os.path.join(DATABASE_PATH, "female", "Traditional-Wear", "saree2.png"),
+
+    "f_lehenga1": os.path.join(DATABASE_PATH, "female", "Traditional-Wear", "lehenga1.png"),
+    "f_lehenga2": os.path.join(DATABASE_PATH, "female", "Traditional-Wear", "lehenga2.png"),
+    "f_lehenga3": os.path.join(DATABASE_PATH, "female", "Traditional-Wear", "lehenga3.png"),
+    "f_lehenga4": os.path.join(DATABASE_PATH, "female", "Traditional-Wear", "lehenga4.png"),
+
     "f_suit2": os.path.join(DATABASE_PATH, "female", "Traditional-Wear", "suit2.png"),
 
     # === KIDS - BOY EASTERN WEAR ===
@@ -88,20 +80,27 @@ CLOTHING_DATA = {
     "kb_shorts": os.path.join(DATABASE_PATH, "kids", "boy", "Eastern-Wear", "shorts.png"),
     "kb_suit": os.path.join(DATABASE_PATH, "kids", "boy", "Eastern-Wear", "suit.png"),
 
-
-    # === KIDS - BOY TRADITIONAL WEAR ===
-
-
     # === KIDS - GIRL EASTERN WEAR ===
     "kg_tshirt": os.path.join(DATABASE_PATH, "kids", "girl", "Eastern-Wear", "shirt.png"),
     "kg_tshirt2": os.path.join(DATABASE_PATH, "kids", "girl", "Eastern-Wear", "shirt2.png"),
     "kg_skirt": os.path.join(DATABASE_PATH, "kids", "girl", "Eastern-Wear", "skirt.png"),
     "kg_skirt2": os.path.join(DATABASE_PATH, "kids", "girl", "Eastern-Wear", "skirt2.png"),
-
-    # === KIDS - GIRL TRADITIONAL WEAR ===
-
 }
 
+# Globals for current clothing images/types
+top_img = None
+bottom_img = None
+dress_img = None
+top_type = None
+bottom_type = None
+dress_type = None
+gender_type = None
+
+
+import random
+import cv2
+import numpy as np
+import os
 
 def load_clothing_images():
     global top_img, bottom_img, dress_img, top_type, bottom_type, dress_type, gender_type
@@ -111,28 +110,49 @@ def load_clothing_images():
     dress_type = current_selection.dress
 
     def get_image(path_entry):
-        if isinstance(path_entry, list):
-            path_entry = random.choice(path_entry)
-        return cv2.imread(path_entry, cv2.IMREAD_UNCHANGED) if path_entry else None
+        """Handles both single and multiple clothing image paths."""
+        if not path_entry:
+            return None
 
+        # If it's a list (e.g., multiple sarees or lehengas), pick one at random
+        if isinstance(path_entry, list):
+            valid_paths = [p for p in path_entry if os.path.exists(p)]
+            if not valid_paths:
+                return None
+            chosen_path = random.choice(valid_paths)
+            return cv2.imread(chosen_path, cv2.IMREAD_UNCHANGED)
+
+        # If single path
+        if os.path.exists(path_entry):
+            return cv2.imread(path_entry, cv2.IMREAD_UNCHANGED)
+        else:
+            return None
+
+    # --- Resolve paths ---
     top_path = CLOTHING_DATA.get(top_type)
     bottom_path = CLOTHING_DATA.get(bottom_type)
-    dress_path = CLOTHING_DATA.get(dress_type, None)
+    dress_path = CLOTHING_DATA.get(dress_type)
 
+    # --- Load images ---
     top_img = get_image(top_path)
     bottom_img = get_image(bottom_path)
     dress_img = get_image(dress_path)
 
+    # --- Missing file handling ---
     if top_img is None and top_type != "none":
         print(f"⚠️ Top cloth not found at {top_path}, using placeholder")
         top_img = np.zeros((200, 200, 4), dtype=np.uint8)
+
     if bottom_img is None and bottom_type != "none":
         print(f"⚠️ Bottom cloth not found at {bottom_path}, using placeholder")
         bottom_img = np.zeros((200, 200, 4), dtype=np.uint8)
-    if dress_type != "none" and dress_img is None:
-        print(f"⚠️ Dress not found at {dress_path}, using placeholder")
-        dress_img = np.zeros((300, 300, 4), dtype=np.uint8)
 
+    if dress_type != "none":
+        if dress_img is None:
+            print(f"⚠️ Dress not found at {dress_path}, using placeholder")
+            dress_img = np.zeros((300, 300, 4), dtype=np.uint8)
+        else:
+            print(f"👗 Loaded dress image successfully for {dress_type}")
 
 # Initialize clothing images
 load_clothing_images()
@@ -176,13 +196,19 @@ def overlay_transparent(background, overlay, x, y, gender="male", cloth_type=Non
     if x >= background.shape[1] or y >= background.shape[0]:
         return background
     if x < 0:
-        overlay = overlay[:, -x:]; w = overlay.shape[1]; x = 0
+        overlay = overlay[:, -x:]
+        w = overlay.shape[1]
+        x = 0
     if y < 0:
-        overlay = overlay[-y:, :]; h = overlay.shape[0]; y = 0
+        overlay = overlay[-y:, :]
+        h = overlay.shape[0]
+        y = 0
     if x + w > background.shape[1]:
-        w = background.shape[1] - x; overlay = overlay[:, :w]
+        w = background.shape[1] - x
+        overlay = overlay[:, :w]
     if y + h > background.shape[0]:
-        h = background.shape[0] - y; overlay = overlay[:h, :]
+        h = background.shape[0] - y
+        overlay = overlay[:h, :]
 
     if overlay.shape[2] < 4:
         return background
@@ -198,6 +224,9 @@ def overlay_transparent(background, overlay, x, y, gender="male", cloth_type=Non
     return background
 
 
+# -------------------------------
+# Cloth Placement (Enhanced)
+# -------------------------------
 # -------------------------------
 # Cloth Placement (Enhanced)
 # -------------------------------
@@ -233,7 +262,7 @@ def place_cloth(frame, cloth_img, cloth_type, get_point):
             return overlay_transparent(frame, resized, cx, cy)
 
         # Full suit (Eastern/Traditional)
-        elif "full_suit" in cloth_type:
+        elif "full_suit" in cloth_type or "suit" in cloth_type:
             l_sh, r_sh = get_point("l_shoulder"), get_point("r_shoulder")
             l_toe, r_toe = get_point("l_toe"), get_point("r_toe")
             shoulder_w = np.linalg.norm(np.array(r_sh) - np.array(l_sh))
@@ -261,7 +290,10 @@ def place_cloth(frame, cloth_img, cloth_type, get_point):
             return overlay_transparent(frame, resized, cx, cy)
 
         # Tops (blouse)
-        elif "blouse" in cloth_type:
+        # 
+        # === THIS IS THE CORRECTED LINE ===
+        #
+        elif any(tag in cloth_type for tag in ["blouse", "denim-jacket"]):
             l_sh, r_sh = get_point("l_shoulder"), get_point("r_shoulder")
             l_hip, r_hip = get_point("l_hip"), get_point("r_hip")
             shoulder_w = np.linalg.norm(np.array(r_sh) - np.array(l_sh))
@@ -273,16 +305,61 @@ def place_cloth(frame, cloth_img, cloth_type, get_point):
             return overlay_transparent(frame, resized, cx, cy)
 
         # Full dresses (sundress, gown, saree, lehenga, skirt)
-        elif any(tag in cloth_type for tag in ["sundress", "gown", "skirt", "saree", "lehenga", "traditional", "eastern"]):
+        elif any(tag in cloth_type for tag in [
+            "sundress", "gown", "skirt",
+            "saree1", "saree2",
+            "lehenga1", "lehenga2", "lehenga3", "lehenga4",
+            "suit2"
+        ]):
             l_sh, r_sh = get_point("l_shoulder"), get_point("r_shoulder")
+            l_hip, r_hip = get_point("l_hip"), get_point("r_hip")
             l_toe, r_toe = get_point("l_toe"), get_point("r_toe")
+
             shoulder_w = np.linalg.norm(np.array(r_sh) - np.array(l_sh))
-            dress_h = np.linalg.norm(np.array(l_toe) - np.array(l_sh)) * 1.1
-            dress_w = shoulder_w * 3.4
-            resized = cv2.resize(cloth_img, (int(dress_w), int(dress_h)))
-            cx = int((l_sh[0] + r_sh[0]) / 2 - dress_w / 2)
-            cy = int(min(l_sh[1], r_sh[1])) - int(dress_h * 0.07)
-            return overlay_transparent(frame, resized, cx, cy)
+            hip_w = np.linalg.norm(np.array(r_hip) - np.array(l_hip))
+            body_center_x = int((l_sh[0] + r_sh[0]) / 2)
+
+            if "lehenga" in cloth_type:
+                # Lehenga: covers from shoulders to toes, centered around hips
+                shoulder_w = np.linalg.norm(np.array(r_sh) - np.array(l_sh))
+                hip_w = np.linalg.norm(np.array(r_hip) - np.array(l_hip))
+                total_h = np.linalg.norm(np.array(l_toe) - np.array(l_sh))
+
+                # Lehenga usually starts at waist, so we shift slightly up
+                dress_h = total_h * 1.3
+                dress_w = max(shoulder_w, hip_w) * 3.9
+                resized = cv2.resize(cloth_img, (int(dress_w), int(dress_h)))
+
+                cx = int(body_center_x - dress_w / 2)
+                cy = int(min(l_sh[1], r_sh[1]) + (l_hip[1] - l_sh[1]) * 0.3) - int(dress_h * 0.15)
+
+                return overlay_transparent(frame, resized, cx, cy)
+
+            elif "saree" in cloth_type:
+                # Saree: covers from shoulder to toes, flowing downward
+                shoulder_w = np.linalg.norm(np.array(r_sh) - np.array(l_sh))
+                hip_w = np.linalg.norm(np.array(r_hip) - np.array(l_hip))
+                total_h = np.linalg.norm(np.array(l_toe) - np.array(l_sh))
+
+                dress_h = total_h * 1.25
+                dress_w = max(shoulder_w, hip_w) * 3.2
+                resized = cv2.resize(cloth_img, (int(dress_w), int(dress_h)))
+
+                cx = int(body_center_x - dress_w / 2)
+                cy = int(min(l_sh[1], r_sh[1]) - dress_h * 0.1)
+
+                return overlay_transparent(frame, resized, cx, cy)
+
+
+            else:
+                # fallback for gowns, sundress, skirt, etc.
+                dress_h = np.linalg.norm(np.array(l_toe) - np.array(l_sh)) * 0.8
+                dress_w = shoulder_w * 3.4
+                resized = cv2.resize(cloth_img, (int(dress_w), int(dress_h)))
+                cx = int(body_center_x - dress_w / 2)
+                cy = int(min(l_sh[1], r_sh[1]) - dress_h * 0.07)
+                return overlay_transparent(frame, resized, cx, cy) 
+
 
     # -------------------------
     # 🧒 KIDS LOGIC
@@ -310,7 +387,7 @@ def place_cloth(frame, cloth_img, cloth_type, get_point):
             return overlay_transparent(frame, resized, cx, cy, gender="kid_girl", cloth_type=cloth_type)
 
         # --- Kid Boy Logic ---
-        elif cloth_type.startswith("kb_"):
+        elif cloth_type.startswith("_"):
             if any(tag in cloth_type for tag in ["shirt"]):
                 new_w, new_h = int(shoulder_w * 2.2), int(torso_h * 1.7)
             elif any(tag in cloth_type for tag in ["shorts", "pant", "pajama"]):
@@ -345,44 +422,42 @@ def cloth_overlay(frame):
 
     orig_frame = frame.copy()
 
-    # === 1️⃣ DRESS CASE (single-piece) ===
-    if dress_type != "none":
+    # === 👗 HANDLE DRESS (single-piece) ===
+    if dress_type and dress_type != "none" and dress_img is not None:
         frame = place_cloth(frame, dress_img, dress_type, get_point)
 
-    # === 2️⃣ TWO-PIECE CASE ===
+    # === 👕👖 HANDLE TOP + BOTTOM (two-piece) ===
     else:
-        # Always draw bottom first (pants/skirts)
-        if bottom_type and bottom_type != "none" and bottom_img is not None:
+        # Always draw bottom first
+        if bottom_img is not None and bottom_type != "none":
             frame = place_cloth(frame, bottom_img, bottom_type, get_point)
 
-        # Then draw top (shirt/blouse)
-        if top_type and top_type != "none" and top_img is not None:
+        # Then draw top on top of it
+        if top_img is not None and top_type != "none":
             frame = place_cloth(frame, top_img, top_type, get_point)
 
-    # === 3️⃣ GENDER-SPECIFIC FIXES ===
+    # === 👩‍🦰 FEMALE PRIORITY FIXES ===
     if gender_type == "female":
-        # Reapply saree/lehenga if present
-        if dress_type in ["f_saree", "f_lehenga"]:
+        # Saree or lehenga should always draw last (above both)
+        if dress_type and any(x in dress_type for x in ["saree", "lehenga"]):
             frame = place_cloth(frame, dress_img, dress_type, get_point)
-        # Ensure blouses always above skirts/jeans
-        elif top_type in ["f_blouse", "f_tunic"] and bottom_type in ["f_skirt", "f_jeans"]:
-            frame = place_cloth(frame, top_img, top_type, get_point)
 
+    # === 👨 MALE PRIORITY FIX ===
     elif gender_type == "male":
-        # Ensure kurta overlays above pants
-        if "kurta" in (top_type or "") and bottom_type in ["m_pajama", "m_pant"]:
+        # Kurta overlays on top of pant
+        if top_type and "kurta" in top_type:
             frame = place_cloth(frame, top_img, top_type, get_point)
 
+    # === 👶 KID PRIORITY FIX ===
     elif gender_type == "kid":
-        # Kids: always layer bottom first, then top/dress
-        if bottom_type and bottom_type != "none":
+        if bottom_img is not None and bottom_type != "none":
             frame = place_cloth(frame, bottom_img, bottom_type, get_point)
-        if top_type and top_type != "none":
+        if top_img is not None and top_type != "none":
             frame = place_cloth(frame, top_img, top_type, get_point)
-        if dress_type and dress_type != "none":
+        if dress_img is not None and dress_type != "none":
             frame = place_cloth(frame, dress_img, dress_type, get_point)
 
-    # === 4️⃣ RESTORE NECK ===
+    # === 🩵 RESTORE NECK AREA ===
     l_sh = get_point("l_shoulder")
     r_sh = get_point("r_shoulder")
     neck_center = ((l_sh[0] + r_sh[0]) // 2, min(l_sh[1], r_sh[1]) - 55)
@@ -395,34 +470,59 @@ def cloth_overlay(frame):
 
     return frame
 
+
+
+
+
 # -------------------------------
 # Video Stream
 # -------------------------------
 def gen_frames():
     cap = cv2.VideoCapture(0)
-    while True:
-        ret, frame = cap.read()
-        if not ret:
-            break
-        frame = cv2.flip(frame, 1)
-        frame = cloth_overlay(frame)
-        _, buffer = cv2.imencode('.jpg', frame)
-        yield (b'--frame\r\n'
-               b'Content-Type: image/jpeg\r\n\r\n' + buffer.tobytes() + b'\r\n')
+    try:
+        while True:
+            ret, frame = cap.read()
+            if not ret:
+                break
+            frame = cv2.flip(frame, 1)
+            frame = cloth_overlay(frame)
+            _, buffer = cv2.imencode('.jpg', frame)
+            yield (b'--frame\r\n'
+                   b'Content-Type: image/jpeg\r\n\r\n' + buffer.tobytes() + b'\r\n')
+    finally:
+        cap.release()
 
 
 @app.post("/update_clothing")
 async def update_clothing(selection: ClothingSelection):
     global current_selection
-    current_selection = selection
+
+    # --- Switching logic ---
+    if selection.dress != "none":
+        # Selecting a dress clears top & bottom
+        current_selection.top = "none"
+        current_selection.bottom = "none"
+        current_selection.dress = selection.dress
+    else:
+        # Selecting top/bottom clears full dress
+        if selection.top != "none":
+            current_selection.top = selection.top
+            current_selection.dress = "none"
+        if selection.bottom != "none":
+            current_selection.bottom = selection.bottom
+            current_selection.dress = "none"
+
+    current_selection.gender = selection.gender
     load_clothing_images()
+
     return {
         "status": "success",
-        "gender": selection.gender,
-        "top": selection.top,
-        "bottom": selection.bottom,
-        "dress": selection.dress
+        "gender": current_selection.gender,
+        "top": current_selection.top,
+        "bottom": current_selection.bottom,
+        "dress": current_selection.dress
     }
+
 
 
 @app.get("/health")
@@ -453,4 +553,3 @@ if __name__ == "__main__":
     print("🚀 Starting Virtual Try-On Backend...")
     print("📹 Camera feed available at: http://localhost:8000/video_feed")
     print("🔧 Health check at: http://localhost:8000/health")
-    uvicorn.run(app, host="0.0.0.0", port=8000)
